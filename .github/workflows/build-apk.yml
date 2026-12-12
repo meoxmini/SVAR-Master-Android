@@ -37,49 +37,30 @@ jobs:
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/com/example/MainActivity.kt"
           s = p.read_text()
-          old = """    LaunchedEffect(Unit) {
-                if (auth.currentUser == null) {
-                    GoogleAuthHelper.attemptAutoSignIn(
-                        context = context,
-                        credentialManager = credentialManager,
-                        onAuthSuccess = {},
-                        onUnauthenticated = {},
-                        scope = scope
-                    )
-                }
-            }
-
-          """
-          if old not in s:
+          start = s.find("    LaunchedEffect(Unit) {")
+          end = s.find("    val user = currentUser", start)
+          if start < 0 or end < 0:
               raise SystemExit("Expected auto sign-in block was not found; refusing unsafe patch.")
-          s = s.replace(old, """    // Firebase Auth restores an existing session automatically. Avoid Credential Manager
-            // auto-select here because it can race with an explicit Guest choice.
-            
-          """, 1)
-          old = """                            onAuthSuccess = {},
-                                        onAuthError = { msg ->
-                                            scope.launch { snackbarHostState.showSnackbar(msg) }
-                                        },
-                                        scope = scope
-          """
-          if old not in s:
+          s = s[:start] + """    // Firebase Auth restores an existing session automatically. Avoid Credential Manager
+              // auto-select here because it can race with an explicit Guest choice.
+
+          """ + s[end:]
+          marker = "        onSignInFromGuest = if (isGuestMode)"
+          guest_start = s.find(marker)
+          callback = s.find("onAuthSuccess = {},", guest_start)
+          if guest_start < 0 or callback < 0:
               raise SystemExit("Expected guest sign-in callback was not found; refusing unsafe patch.")
-          s = s.replace(old, """                            onAuthSuccess = {
-                                            showProfileDialog = false
-                                            onExitGuestMode()
-                                        },
-                                        onAuthError = { msg ->
-                                            scope.launch { snackbarHostState.showSnackbar(msg) }
-                                        },
-                                        scope = scope
-          """, 1)
+          s = s[:callback] + """onAuthSuccess = {
+                                              showProfileDialog = false
+                                              onExitGuestMode()
+                                          },""" + s[callback + len("onAuthSuccess = {},"):]
           s = s.replace("""fun SvarRootApp(auth: FirebaseAuth = Firebase.auth) {
-                val context = LocalContext.current
-                val scope = rememberCoroutineScope()
-                val credentialManager = remember(context) { CredentialManager.create(context) }
+              val context = LocalContext.current
+              val scope = rememberCoroutineScope()
+              val credentialManager = remember(context) { CredentialManager.create(context) }
           """, """fun SvarRootApp(auth: FirebaseAuth = Firebase.auth) {
-                val context = LocalContext.current
-                val credentialManager = remember(context) { CredentialManager.create(context) }
+              val context = LocalContext.current
+              val credentialManager = remember(context) { CredentialManager.create(context) }
           """, 1)
           p.write_text(s)
           print("Applied guest/login session fix.")
