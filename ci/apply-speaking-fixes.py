@@ -4,6 +4,7 @@ root = Path(sys.argv[1])
 
 p = root/'app/src/main/java/com/example/ui/components/SvarComponents.kt'
 s = p.read_text()
+s = s.replace('onStartListening: () -> Unit,', 'onStartListening: (Int) -> Unit,')
 s = s.replace('import androidx.compose.runtime.mutableStateOf', 'import androidx.compose.runtime.mutableStateOf\nimport androidx.compose.runtime.mutableIntStateOf')
 s = s.replace('    var showTypedFallback by remember { mutableStateOf(false) }\n    var typedInput by remember { mutableStateOf("") }\n', '')
 s = re.sub(r'\n            TextButton\(\n                onClick = \{ showTypedFallback = !showTypedFallback \},.*?\n            \}\n', '\n', s, count=1, flags=re.S)
