@@ -37,6 +37,10 @@ jobs:
           echo "Verified extracted Android project."
         env:
           PROJECT_DIR: ${{ env.PROJECT_DIR }}
+      - name: Apply speaking-only source fixes
+        run: python3 ci/apply-speaking-fixes.py "$PROJECT_DIR"
+        env:
+          PROJECT_DIR: ${{ env.PROJECT_DIR }}
       - name: Remove unavailable Foojay resolver plugin
         run: |
           sed -i '/foojay-resolver-convention/d' "$PROJECT_DIR/settings.gradle.kts"
