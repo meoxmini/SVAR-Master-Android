@@ -91,7 +91,7 @@ jobs:
       - name: Restore stable debug signing key
         uses: actions/cache@v4
         with:
-          path: ${{ env.PROJECT_DIR }}/debug.keystore
+          path: extracted-project/debug.keystore
           key: svar-master-debug-keystore-v1
       - name: Create or reuse debug signing keystore
         run: |
