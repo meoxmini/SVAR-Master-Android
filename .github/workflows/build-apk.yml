@@ -30,6 +30,10 @@ jobs:
           PROJECT_DIR="$(dirname "$WRAPPER_PATH")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Android project found at: $PROJECT_DIR"
+      - name: Install Firebase configuration
+        run: cp google-services.json "$PROJECT_DIR/app/google-services.json"
+        env:
+          PROJECT_DIR: ${{ env.PROJECT_DIR }}
       - name: Apply guest and Google account session fix
         run: |
           python3 - <<'PY'
