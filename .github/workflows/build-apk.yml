@@ -63,7 +63,14 @@ jobs:
               val credentialManager = remember(context) { CredentialManager.create(context) }
           """, 1)
           p.write_text(s)
-          print("Applied guest/login session fix.")
+          migrator = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/com/example/data/LocalProgressMigrator.kt"
+          m = migrator.read_text()
+          old_pref = 'const val LEGACY_PREFS_NAME = "svar_master_local_prefs"'
+          new_pref = 'const val LEGACY_PREFS_NAME = "svar_master_legacy_progress_prefs"'
+          if old_pref not in m:
+              raise SystemExit("Expected shared guest/legacy preferences key was not found.")
+          migrator.write_text(m.replace(old_pref, new_pref, 1))
+          print("Applied guest/login session and guest-data isolation fixes.")
           PY
         env:
           PROJECT_DIR: ${{ env.PROJECT_DIR }}
