@@ -71,6 +71,14 @@ jobs:
               raise SystemExit("Expected shared guest/legacy preferences key was not found.")
           migrator.write_text(m.replace(old_pref, new_pref, 1))
           print("Applied guest/login session and guest-data isolation fixes.")
+          catalog = Path(os.environ["PROJECT_DIR"]) / "gradle/libs.versions.toml"
+          v = catalog.read_text()
+          if 'kotlin = "2.4.21"' not in v or 'googleDevtoolsKsp = "2.3.14"' not in v:
+              raise SystemExit("Expected Kotlin/KSP versions not found.")
+          v = v.replace('kotlin = "2.4.21"', 'kotlin = "2.5.0"', 1)
+          v = v.replace('googleDevtoolsKsp = "2.3.14"', 'googleDevtoolsKsp = "2.3.15"', 1)
+          catalog.write_text(v)
+          print("Updated Kotlin Compose plugin and KSP to published compatible versions.")
           PY
         env:
           PROJECT_DIR: ${{ env.PROJECT_DIR }}
