@@ -88,18 +88,27 @@ jobs:
           echo "CI uses the installed JDK 17; Foojay resolver is unnecessary."
         env:
           PROJECT_DIR: ${{ env.PROJECT_DIR }}
-      - name: Create debug signing keystore
+      - name: Restore stable debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.PROJECT_DIR }}/debug.keystore
+          key: svar-master-debug-keystore-v1
+      - name: Create or reuse debug signing keystore
         run: |
-          keytool -genkeypair -v \
-            -keystore debug.keystore \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
-          echo "Generated debug signing certificate:"
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          else
+            echo "Reusing the cached stable debug signing key."
+          fi
+          echo "Debug signing certificate:"
           keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:"
         working-directory: ${{ env.PROJECT_DIR }}
       - name: Build Debug APK
