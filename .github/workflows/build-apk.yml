@@ -9,17 +9,14 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
       - name: Extract Android project ZIP
         run: |
           mkdir -p extracted-project
@@ -27,14 +24,18 @@ jobs:
           WRAPPER_PATH="$(find "$PWD/extracted-project" -type f -name gradlew -print -quit)"
           if [ -z "$WRAPPER_PATH" ]; then
             echo "Could not find gradlew inside the project ZIP."
-            echo "ZIP contents:"
             find extracted-project -maxdepth 4 -type f | head -100
             exit 1
           fi
           PROJECT_DIR="$(dirname "$WRAPPER_PATH")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Android project found at: $PROJECT_DIR"
-
+      - name: Remove unavailable Foojay resolver plugin
+        run: |
+          sed -i '/foojay-resolver-convention/d' "$PROJECT_DIR/settings.gradle.kts"
+          echo "CI uses the installed JDK 17; Foojay resolver is unnecessary."
+        env:
+          PROJECT_DIR: ${{ env.PROJECT_DIR }}
       - name: Create debug signing keystore
         run: |
           keytool -genkeypair -v \
@@ -47,13 +48,11 @@ jobs:
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
         working-directory: ${{ env.PROJECT_DIR }}
-
       - name: Build Debug APK
         run: |
           chmod +x ./gradlew
           ./gradlew assembleDebug
         working-directory: ${{ env.PROJECT_DIR }}
-
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
