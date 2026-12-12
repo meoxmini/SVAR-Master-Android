@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - fix/speaking-only-mic
 
 jobs:
   build:
@@ -30,6 +31,16 @@ jobs:
           PROJECT_DIR="$(dirname "$WRAPPER_PATH")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Android project found at: $PROJECT_DIR"
+      - name: Apply speaking-only source overlay
+        run: |
+          if [ ! -f "$GITHUB_WORKSPACE/svar-speaking-only-overlay.zip" ]; then
+            echo "Missing svar-speaking-only-overlay.zip at repository root."
+            exit 1
+          fi
+          unzip -oq "$GITHUB_WORKSPACE/svar-speaking-only-overlay.zip" -d "$PROJECT_DIR"
+          echo "Applied microphone and speaking-only source updates."
+        env:
+          PROJECT_DIR: ${{ env.PROJECT_DIR }}
       - name: Remove unavailable Foojay resolver plugin
         run: |
           sed -i '/foojay-resolver-convention/d' "$PROJECT_DIR/settings.gradle.kts"
