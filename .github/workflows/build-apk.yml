@@ -30,6 +30,62 @@ jobs:
           PROJECT_DIR="$(dirname "$WRAPPER_PATH")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Android project found at: $PROJECT_DIR"
+      - name: Apply guest and Google account session fix
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/com/example/MainActivity.kt"
+          s = p.read_text()
+          old = """    LaunchedEffect(Unit) {
+                if (auth.currentUser == null) {
+                    GoogleAuthHelper.attemptAutoSignIn(
+                        context = context,
+                        credentialManager = credentialManager,
+                        onAuthSuccess = {},
+                        onUnauthenticated = {},
+                        scope = scope
+                    )
+                }
+            }
+
+          """
+          if old not in s:
+              raise SystemExit("Expected auto sign-in block was not found; refusing unsafe patch.")
+          s = s.replace(old, """    // Firebase Auth restores an existing session automatically. Avoid Credential Manager
+            // auto-select here because it can race with an explicit Guest choice.
+            
+          """, 1)
+          old = """                            onAuthSuccess = {},
+                                        onAuthError = { msg ->
+                                            scope.launch { snackbarHostState.showSnackbar(msg) }
+                                        },
+                                        scope = scope
+          """
+          if old not in s:
+              raise SystemExit("Expected guest sign-in callback was not found; refusing unsafe patch.")
+          s = s.replace(old, """                            onAuthSuccess = {
+                                            showProfileDialog = false
+                                            onExitGuestMode()
+                                        },
+                                        onAuthError = { msg ->
+                                            scope.launch { snackbarHostState.showSnackbar(msg) }
+                                        },
+                                        scope = scope
+          """, 1)
+          s = s.replace("""fun SvarRootApp(auth: FirebaseAuth = Firebase.auth) {
+                val context = LocalContext.current
+                val scope = rememberCoroutineScope()
+                val credentialManager = remember(context) { CredentialManager.create(context) }
+          """, """fun SvarRootApp(auth: FirebaseAuth = Firebase.auth) {
+                val context = LocalContext.current
+                val credentialManager = remember(context) { CredentialManager.create(context) }
+          """, 1)
+          p.write_text(s)
+          print("Applied guest/login session fix.")
+          PY
+        env:
+          PROJECT_DIR: ${{ env.PROJECT_DIR }}
       - name: Remove unavailable Foojay resolver plugin
         run: |
           sed -i '/foojay-resolver-convention/d' "$PROJECT_DIR/settings.gradle.kts"
@@ -47,6 +103,8 @@ jobs:
             -keysize 2048 \
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
+          echo "Generated debug signing certificate:"
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:"
         working-directory: ${{ env.PROJECT_DIR }}
       - name: Build Debug APK
         run: |
