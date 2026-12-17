@@ -155,6 +155,208 @@ jobs:
           speech = root / "speech/SvarSpeechEngine.kt"
           s = speech.read_text().replace("tts?.language = Locale.US", "tts?.language = Locale.UK").replace('putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")', 'putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-GB")')
           speech.write_text(s)
+          # Strip keyboard/typed fallbacks from both practice and mock-test flows.
+          for rel in ["ui/PracticeScreen.kt", "ui/MockTestScreen.kt"]:
+              p = root / rel
+              t = p.read_text()
+              t = t.replace("    onSubmitTypedFallback: (String) -> Unit,\n", "")
+              t = t.replace("                            onSubmitTypedFallback = onSubmitTypedFallback\n", "")
+              t = t.replace("                        onSubmitTypedFallback = onSubmitTypedFallback\n", "")
+              p.write_text(t)
+          main = root / "MainActivity.kt"
+          t = main.read_text()
+          t = re.sub(r'\s*onSubmitTypedFallback = \{ typed ->\n.*?\n\s*\},\n', '\n', t, flags=re.S)
+          t = t.replace("                            onToggleRepeatText = { svarViewModel.toggleRepeatTextVisibility() },\n", "")
+          main.write_text(t)
+
+          # Replace keyboard-enabled mic controller with voice-only duration-gated control.
+          components = root / "ui/components/SvarComponents.kt"
+          t = components.read_text()
+          a = t.find("@Composable\nfun MicControllerBar(")
+          b = t.find("\n@Composable\nfun SectionScoreBar(", a)
+          if a < 0 or b < 0:
+              raise SystemExit("Could not find MicControllerBar boundaries")
+          mic_fn = '''@Composable
+          fun MicControllerBar(
+              speechState: SpeechEngineState,
+              hasMicPermission: Boolean,
+              onRequestPermission: () -> Unit,
+              onStartListening: () -> Unit,
+              onStopListening: () -> Unit,
+              modifier: Modifier = Modifier
+          ) {
+              val svarColors = LocalSvarColors.current
+              var minimumSeconds by remember { mutableStateOf(15) }
+              var elapsedSeconds by remember { mutableStateOf(0) }
+              var recordingStartedAt by remember { mutableStateOf(0L) }
+              val active = speechState.micStatus == MicStatus.LISTENING || speechState.micStatus == MicStatus.PROCESSING
+              LaunchedEffect(speechState.micStatus, recordingStartedAt) {
+                  if (recordingStartedAt > 0L && active) {
+                      while (true) {
+                          elapsedSeconds = ((System.currentTimeMillis() - recordingStartedAt) / 1000L).toInt()
+                          delay(250L)
+                      }
+                  }
+              }
+              val (statusLabel, statusColor) = when {
+                  !hasMicPermission -> "Mic Permission Required" to RoseError
+                  speechState.micStatus == MicStatus.LISTENING -> "Listening Live" to BrandBlue
+                  speechState.micStatus == MicStatus.SPEAKING_TTS -> "Audio Playing" to CyanAccent
+                  speechState.micStatus == MicStatus.PROCESSING -> "Listening • pause detected" to AmberWarning
+                  speechState.micStatus == MicStatus.UNAVAILABLE -> "Speech Service Unavailable" to RoseError
+                  else -> "Mic Ready" to EmeraldSuccess
+              }
+              SvarGlassCard(modifier = modifier.fillMaxWidth(), cornerRadius = 18.dp, contentPadding = PaddingValues(14.dp)) {
+                  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                      Box(Modifier.size(10.dp).clip(CircleShape).background(statusColor))
+                      Text(statusLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                  }
+                  Spacer(Modifier.height(8.dp))
+                  Text("Minimum speaking duration", style = MaterialTheme.typography.labelMedium)
+                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                      listOf(15, 30, 60).forEach { seconds ->
+                          FilterChip(selected = minimumSeconds == seconds, onClick = { if (!active) minimumSeconds = seconds }, label = { Text(if (seconds == 60) "1 minute" else "$seconds sec") }, enabled = !active)
+                      }
+                  }
+                  if (active) Text("Recording: " + elapsedSeconds + "s / " + minimumSeconds + "s minimum", style = MaterialTheme.typography.bodySmall)
+                  Spacer(Modifier.height(8.dp))
+                  LiveAudioVisualiser(micStatus = if (!hasMicPermission) MicStatus.PERMISSION_REQUIRED else speechState.micStatus, rmsAmplitude = speechState.rmsAmplitude)
+                  Spacer(Modifier.height(4.dp))
+                  Text(speechState.statusMessage, style = MaterialTheme.typography.bodySmall, color = svarColors.mutedText)
+                  Spacer(Modifier.height(10.dp))
+                  when {
+                      !hasMicPermission -> SvarGradientButton(text = "Grant Microphone Access", onClick = onRequestPermission, modifier = Modifier.fillMaxWidth().testTag("grant_mic_permission_button"), leadingIcon = { Icon(Icons.Rounded.MicOff, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) })
+                      active -> Button(onClick = onStopListening, enabled = elapsedSeconds >= minimumSeconds, colors = ButtonDefaults.buttonColors(containerColor = RoseError), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("stop_listening_button")) {
+                          Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                          Spacer(Modifier.width(8.dp))
+                          Text("Stop & Evaluate", style = MaterialTheme.typography.labelLarge)
+                      }
+                      else -> SvarGradientButton(text = "Speak Response", onClick = { elapsedSeconds = 0; recordingStartedAt = System.currentTimeMillis(); onStartListening() }, enabled = speechState.isSpeechRecognitionAvailable && speechState.micStatus != MicStatus.PROCESSING, modifier = Modifier.fillMaxWidth().testTag("start_listening_button"), leadingIcon = { Icon(Icons.Rounded.Mic, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) })
+                  }
+              }
+          }
+          '''
+          t = t[:a] + mic_fn + t[b:]
+          if "import androidx.compose.material3.FilterChip" not in t:
+              t = t.replace("import androidx.compose.material3.ButtonDefaults\n", "import androidx.compose.material3.ButtonDefaults\nimport androidx.compose.material3.FilterChip\n")
+          if "import kotlinx.coroutines.delay" not in t:
+              t = t.replace("import java.util.Locale\n", "import kotlinx.coroutines.delay\nimport java.util.Locale\n")
+          components.write_text(t)
+
+          # Make Android speech recognition survive silence segmentation until manual stop.
+          speech = root / "speech/SvarSpeechEngine.kt"
+          t = speech.read_text()
+          t = t.replace("    private var recordingStartMs: Long = 0L\n", """    private var recordingStartMs: Long = 0L
+              private var manualStopRequested = false
+              private var accumulatedTranscript = ""
+              private var currentPartialTranscript = ""
+              private var activeRecognizerIntent: Intent? = null
+          """)
+          a = t.find("    fun startListening(onResult:")
+          b = t.find("    fun stopListeningAndSubmit()", a)
+          if a < 0 or b < 0:
+              raise SystemExit("Could not locate speech engine start/stop methods")
+          engine = '''    fun startListening(onResult: (transcript: String, elapsedSeconds: Double) -> Unit) {
+              if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
+                  _state.update { it.copy(isSpeechRecognitionAvailable = false, micStatus = MicStatus.UNAVAILABLE, statusMessage = "Speech recognition service unavailable on this device") }
+                  return
+              }
+              stopTts()
+              activeResultCallback = onResult
+              recordingStartMs = System.currentTimeMillis()
+              manualStopRequested = false
+              accumulatedTranscript = ""
+              currentPartialTranscript = ""
+              speechRecognizer?.destroy()
+              speechRecognizer = SpeechRecognizer.createSpeechRecognizer(appContext).apply {
+                  setRecognitionListener(object : RecognitionListener {
+                      override fun onReadyForSpeech(params: Bundle?) {
+                          _state.update { it.copy(micStatus = MicStatus.LISTENING, partialTranscript = "", statusMessage = "Listening... speak clearly") }
+                      }
+                      override fun onBeginningOfSpeech() = Unit
+                      override fun onRmsChanged(rmsdB: Float) {
+                          _state.update { it.copy(rmsAmplitude = ((rmsdB + 2f) / 12f).coerceIn(0.05f, 1f)) }
+                      }
+                      override fun onBufferReceived(buffer: ByteArray?) = Unit
+                      override fun onEndOfSpeech() {
+                          _state.update { it.copy(micStatus = MicStatus.PROCESSING, rmsAmplitude = 0f, statusMessage = "Pause detected — keep speaking or stop when ready") }
+                      }
+                      override fun onError(error: Int) {
+                          val elapsed = ((System.currentTimeMillis() - recordingStartMs) / 1000.0).coerceAtLeast(1.0)
+                          val recoverable = error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT || error == SpeechRecognizer.ERROR_NO_MATCH
+                          if (recoverable && !manualStopRequested) {
+                              val partial = currentPartialTranscript.trim()
+                              if (partial.isNotBlank()) accumulatedTranscript = listOf(accumulatedTranscript, partial).filter { it.isNotBlank() }.joinToString(" ")
+                              currentPartialTranscript = ""
+                              _state.update { it.copy(micStatus = MicStatus.LISTENING, rmsAmplitude = 0f, partialTranscript = accumulatedTranscript, statusMessage = "Listening... continue speaking") }
+                              activeRecognizerIntent?.let { intent -> runCatching { speechRecognizer?.startListening(intent) } }
+                              return
+                          }
+                          if (manualStopRequested) {
+                              finishManualCapture(elapsed)
+                              return
+                          }
+                          val msg = when (error) {
+                              SpeechRecognizer.ERROR_AUDIO -> "Audio recording error"
+                              SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission needed"
+                              SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Speech service offline — check your connection"
+                              else -> "Microphone paused — tap to retry"
+                          }
+                          _state.update { it.copy(micStatus = if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) MicStatus.PERMISSION_REQUIRED else MicStatus.IDLE, rmsAmplitude = 0f, statusMessage = msg) }
+                      }
+                      override fun onResults(results: Bundle?) {
+                          val segment = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim().ifBlank { currentPartialTranscript.trim() }
+                          currentPartialTranscript = ""
+                          if (segment.isNotBlank()) accumulatedTranscript = listOf(accumulatedTranscript, segment).filter { it.isNotBlank() }.joinToString(" ")
+                          if (!manualStopRequested) {
+                              _state.update { it.copy(micStatus = MicStatus.LISTENING, rmsAmplitude = 0f, partialTranscript = accumulatedTranscript, statusMessage = "Listening... continue speaking") }
+                              activeRecognizerIntent?.let { intent -> runCatching { speechRecognizer?.startListening(intent) } }
+                              return
+                          }
+                          finishManualCapture(((System.currentTimeMillis() - recordingStartMs) / 1000.0).coerceAtLeast(1.0))
+                      }
+                      override fun onPartialResults(partialResults: Bundle?) {
+                          val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                          if (partial.isNotBlank()) {
+                              currentPartialTranscript = partial
+                              _state.update { it.copy(partialTranscript = listOf(accumulatedTranscript, partial).filter { it.isNotBlank() }.joinToString(" ")) }
+                          }
+                      }
+                      override fun onEvent(eventType: Int, params: Bundle?) = Unit
+                  })
+              }
+              val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                  putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                  putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-GB")
+                  putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                  putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+              }
+              activeRecognizerIntent = intent
+              speechRecognizer?.startListening(intent)
+          }
+
+          private fun finishManualCapture(elapsed: Double) {
+              val finalText = listOf(accumulatedTranscript, currentPartialTranscript.trim()).filter { it.isNotBlank() }.joinToString(" ").trim()
+              _state.update { it.copy(micStatus = MicStatus.IDLE, rmsAmplitude = 0f, finalTranscript = finalText, partialTranscript = finalText, recordingElapsedSeconds = elapsed, statusMessage = if (finalText.isNotBlank()) "Response captured" else "No speech captured") }
+              if (finalText.isNotBlank()) activeResultCallback?.invoke(finalText, elapsed)
+              activeResultCallback = null
+              manualStopRequested = false
+              currentPartialTranscript = ""
+          }
+
+          '''
+          t = t[:a] + engine + t[b:]
+          t = re.sub(r'fun stopListeningAndSubmit\(\) \{.*?\n    \}', '''fun stopListeningAndSubmit() {
+              if (_state.value.micStatus != MicStatus.LISTENING && _state.value.micStatus != MicStatus.PROCESSING) return
+              manualStopRequested = true
+              _state.update { it.copy(micStatus = MicStatus.PROCESSING, statusMessage = "Finishing your response...") }
+              speechRecognizer?.stopListening()
+          }''', t, count=1, flags=re.S)
+          t = t.replace('tts?.language = Locale.US', 'tts?.language = Locale.UK')
+          t = t.replace('putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")', 'putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-GB")')
+          speech.write_text(t)
+          print("Removed typed fallback and enabled continuous manual-stop recording with 15/30/60-second minimums.")
+
           print("Voice-only repeat/listening prompts, hidden transcripts, manual duration control and British English locale applied.")
           PY
         env:
