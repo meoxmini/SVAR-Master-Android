@@ -109,6 +109,8 @@ jobs:
                                     }
           '''
           s = s.replace(reveal_button, "")
+          s = re.sub(r"\s*TextButton\(onClick = onToggleRepeatText\) \{.*?\n[ \t]*\}(?=\n[ \t]*\})", "", s, count=1, flags=re.S)
+          s = re.sub(r"\s*if \(state\.showRepeatSentenceText\) \{.*?\n[ \t]*\}", "", s, count=1, flags=re.S)
           reveal_text = '''                                if (state.showRepeatSentenceText) {
                                     Spacer(modifier = Modifier.height(12.dp))
                                     Text(
