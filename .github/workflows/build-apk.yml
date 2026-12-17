@@ -551,10 +551,11 @@ jobs:
               at = at.replace("import androidx.compose.ui.Modifier\n", "import androidx.compose.ui.Alignment\nimport androidx.compose.ui.Modifier\n")
           if "import com.example.ui.FloatingAiTutorOverlay" not in at:
               at = at.replace("import com.example.ui.HistoryScreen\n", "import com.example.ui.HistoryScreen\nimport com.example.ui.FloatingAiTutorOverlay\n")
-          tail = "\\n            }\\n        }\\n\\n        if (showProfileDialog)"
-          if tail not in at:
-              raise SystemExit("Could not locate end of root navigation Box for AI tutor")
-          at = at.replace(tail, "\\n                FloatingAiTutorOverlay(modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))\\n            }\\n        }\\n\\n        if (showProfileDialog)", 1)
+          profile = at.find("        if (showProfileDialog)")
+          box_close = at.rfind("\\n            }", 0, profile)
+          if profile < 0 or box_close < 0:
+              raise SystemExit("Could not locate root navigation Box for AI tutor")
+          at = at[:box_close] + "\\n                FloatingAiTutorOverlay(modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))" + at[box_close:]
           main.write_text(at)
           print("Added Cloudflare Gemini speaking tutor, daily CEFR question generator, and Pre-A1 scoring.")
 
