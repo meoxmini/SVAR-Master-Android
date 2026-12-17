@@ -95,9 +95,9 @@ jobs:
           root = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/com/example"
           practice = root / "ui/PracticeScreen.kt"
           s = practice.read_text()
-          s = s.replace("    onToggleRepeatText: () -> Unit,\\n", "")
-          s = s.replace("import androidx.compose.material.icons.rounded.Visibility\\n", "")
-          s = s.replace("import androidx.compose.material.icons.rounded.VisibilityOff\\n", "")
+          s = s.replace("    onToggleRepeatText: () -> Unit,\n", "")
+          s = s.replace("import androidx.compose.material.icons.rounded.Visibility\n", "")
+          s = s.replace("import androidx.compose.material.icons.rounded.VisibilityOff\n", "")
           reveal_button = '''                                    TextButton(onClick = onToggleRepeatText) {
                                         Icon(
                                             if (state.showRepeatSentenceText) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
@@ -129,19 +129,19 @@ jobs:
           practice.write_text(s)
 
           main = root / "MainActivity.kt"
-          s = main.read_text().replace('                            onToggleRepeatText = { svarViewModel.toggleRepeatTextVisibility() },\\n', "")
+          s = main.read_text().replace('                            onToggleRepeatText = { svarViewModel.toggleRepeatTextVisibility() },\n', "")
           main.write_text(s)
 
           mock = root / "ui/MockTestScreen.kt"
-          s = mock.read_text().replace('                                    Text(qa.question, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)\\n', "")
+          s = mock.read_text().replace('                                    Text(qa.question, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)\n', "")
           mock.write_text(s)
 
           components = root / "ui/components/SvarComponents.kt"
           s = components.read_text()
-          s = s.replace('enabled = speechState.micStatus != MicStatus.LISTENING\\n', 'enabled = speechState.micStatus != MicStatus.LISTENING && speechState.micStatus != MicStatus.PROCESSING\\n')
+          s = s.replace('enabled = speechState.micStatus != MicStatus.LISTENING\n', 'enabled = speechState.micStatus != MicStatus.LISTENING && speechState.micStatus != MicStatus.PROCESSING\n')
           start = s.find('        if (speechState.partialTranscript.isNotBlank()) {')
           if start >= 0:
-              end = s.find('\\n\\n        Spacer(modifier = Modifier.height(10.dp))', start)
+              end = s.find('\n\n        Spacer(modifier = Modifier.height(10.dp))', start)
               if end < 0:
                   raise SystemExit("Could not locate end of live transcript display block")
               s = s[:start] + '''        Spacer(modifier = Modifier.height(4.dp))
