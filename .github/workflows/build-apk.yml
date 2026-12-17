@@ -359,6 +359,225 @@ jobs:
           speech.write_text(t)
           print("Removed typed fallback and enabled continuous manual-stop recording with 15/30/60-second minimums.")
 
+          # Add the Pre-A1 CEFR band to scoring and UI labels.
+          models = root / "model/SvarModels.kt"
+          mt = models.read_text()
+          mt = mt.replace('    A1("A1", "Beginner", "Basic spoken recognition; focus on foundational reading and repetition.", 0);',
+                          '    A1("A1", "Beginner", "Basic spoken recognition; focus on foundational reading and repetition.", 10),\n    PRE_A1("PRE-A1", "Pre-Beginner", "Recognises a few familiar words and simple everyday expressions.", 0);')
+          mt = mt.replace('            score >= 34 -> A2\n            else -> A1', '            score >= 34 -> A2\n            score >= 10 -> A1\n            else -> PRE_A1')
+          mt = mt.replace('            entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: A1',
+                          '            entries.firstOrNull { it.code.equals(code.replace("_", "-"), ignoreCase = true) } ?: A1')
+          models.write_text(mt)
+
+          components = root / "ui/components/SvarComponents.kt"
+          ct = components.read_text()
+          ct = ct.replace('CefrLevel.A2, CefrLevel.A1 -> CyanAccent.copy(alpha = 0.16f)',
+                          'CefrLevel.A2, CefrLevel.A1, CefrLevel.PRE_A1 -> CyanAccent.copy(alpha = 0.16f)')
+          ct = ct.replace('CefrLevel.A2, CefrLevel.A1 -> CyanAccent',
+                          'CefrLevel.A2, CefrLevel.A1, CefrLevel.PRE_A1 -> CyanAccent')
+          components.write_text(ct)
+
+          # Cloudflare Worker-backed AI tutor and daily question generator.
+          tutor = root / "ui/AiTutorOverlay.kt"
+          tutor.write_text(r'''package com.example.ui
+
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.layout.Arrangement
+          import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.Row
+          import androidx.compose.foundation.layout.Spacer
+          import androidx.compose.foundation.layout.fillMaxWidth
+          import androidx.compose.foundation.layout.height
+          import androidx.compose.foundation.layout.heightIn
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.foundation.layout.size
+          import androidx.compose.foundation.lazy.LazyColumn
+          import androidx.compose.foundation.lazy.items
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.material3.Button
+          import androidx.compose.material3.CircularProgressIndicator
+          import androidx.compose.material3.FloatingActionButton
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.OutlinedTextField
+          import androidx.compose.material3.Surface
+          import androidx.compose.material3.Text
+          import androidx.compose.material3.TextButton
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.mutableStateListOf
+          import androidx.compose.runtime.mutableStateOf
+          import androidx.compose.runtime.remember
+          import androidx.compose.runtime.rememberCoroutineScope
+          import androidx.compose.runtime.getValue
+          import androidx.compose.runtime.setValue
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.window.Dialog
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.launch
+          import kotlinx.coroutines.withContext
+          import org.json.JSONObject
+          import java.net.HttpURLConnection
+          import java.net.URL
+          import java.text.SimpleDateFormat
+          import java.util.Date
+          import java.util.Locale
+
+          private data class TutorMessage(val text: String, val fromLearner: Boolean)
+
+          @Composable
+          fun FloatingAiTutorOverlay(modifier: Modifier = Modifier) {
+              var open by remember { mutableStateOf(false) }
+              var input by remember { mutableStateOf("") }
+              var loading by remember { mutableStateOf(false) }
+              val messages = remember { mutableStateListOf<TutorMessage>() }
+              val scope = rememberCoroutineScope()
+
+              fun ask(prompt: String, visibleText: String) {
+                  if (loading) return
+                  messages.add(TutorMessage(visibleText, true))
+                  loading = true
+                  scope.launch {
+                      val answer = withContext(Dispatchers.IO) { requestSvarTutor(prompt) }
+                      messages.add(TutorMessage(answer, false))
+                      loading = false
+                  }
+              }
+
+              Column(modifier = modifier, horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                  FloatingActionButton(onClick = { open = true }, containerColor = MaterialTheme.colorScheme.primary) {
+                      Text("AI")
+                  }
+              }
+
+              if (open) {
+                  Dialog(onDismissRequest = { open = false }) {
+                      Surface(
+                          modifier = Modifier.fillMaxWidth(),
+                          shape = RoundedCornerShape(24.dp),
+                          color = MaterialTheme.colorScheme.surface,
+                          shadowElevation = 12.dp
+                      ) {
+                          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                  Text("SVAR Speaking Tutor", style = MaterialTheme.typography.titleLarge)
+                                  TextButton(onClick = { open = false }) { Text("Close") }
+                              }
+                              Text("Ask questions, practise speaking, or generate a fresh daily set.", style = MaterialTheme.typography.bodySmall)
+                              LazyColumn(
+                                  modifier = Modifier.fillMaxWidth().heightIn(min = 150.dp, max = 340.dp),
+                                  verticalArrangement = Arrangement.spacedBy(8.dp)
+                              ) {
+                                  items(messages) { message ->
+                                      Surface(
+                                          color = if (message.fromLearner) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+                                          shape = RoundedCornerShape(14.dp),
+                                          modifier = Modifier.fillMaxWidth()
+                                      ) {
+                                          Text(message.text, modifier = Modifier.padding(10.dp), style = MaterialTheme.typography.bodyMedium)
+                                      }
+                                  }
+                              }
+                              if (loading) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                  CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                  Text("Preparing your response...", style = MaterialTheme.typography.bodySmall)
+                              }
+                              OutlinedTextField(
+                                  value = input,
+                                  onValueChange = { input = it },
+                                  modifier = Modifier.fillMaxWidth(),
+                                  label = { Text("Your message") },
+                                  maxLines = 3
+                              )
+                              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                  Button(
+                                      onClick = {
+                                          val question = input.trim()
+                                          if (question.isNotEmpty()) {
+                                              input = ""
+                                              ask("You are SVAR Master, a supportive British English speaking tutor. Reply in clear British English. Help with speaking, pronunciation, grammar, vocabulary and CEFR feedback. Correct mistakes kindly and ask one useful follow-up. User request: " + question, question)
+                                          }
+                                      },
+                                      enabled = !loading && input.isNotBlank(),
+                                      modifier = Modifier.weight(1f)
+                                  ) { Text("Send") }
+                                  TextButton(
+                                      onClick = {
+                                          val date = SimpleDateFormat("yyyy-MM-dd", Locale.UK).format(Date())
+                                          val prompt = "You are SVAR Master, an expert British English CEFR examiner and speaking coach. Create a completely fresh daily practice set for date " + date + ". Generate 14 original, non-repeated items: 2 Pre-A1, 2 A1, 2 A2, 2 B1, 2 B2, 2 C1 and 2 C2. Include a mix of short listen-and-repeat sentences, everyday spoken questions, and one-minute speaking topics. Label every item with its CEFR level and task type. Keep language level-appropriate, British English, practical and varied. Do not reveal model answers. Number all items clearly."
+                                          ask(prompt, "Generate today's fresh CEFR practice questions")
+                                      },
+                                      enabled = !loading
+                                  ) { Text("Daily questions") }
+                              }
+                          }
+                      }
+                  }
+              }
+          }
+
+          private fun requestSvarTutor(prompt: String): String {
+              var connection: HttpURLConnection? = null
+              return try {
+                  connection = (URL("https://svar-ai-tutor.meox0207.workers.dev/").openConnection() as HttpURLConnection).apply {
+                      requestMethod = "POST"
+                      connectTimeout = 20000
+                      readTimeout = 60000
+                      doOutput = true
+                      setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                      setRequestProperty("Accept", "application/json")
+                  }
+                  val body = JSONObject().put("prompt", prompt).toString().toByteArray(Charsets.UTF_8)
+                  connection.outputStream.use { it.write(body) }
+                  val code = connection.responseCode
+                  val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                  val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                  val json = runCatching { JSONObject(raw) }.getOrNull()
+                  if (code in 200..299) json?.optString("answer")?.takeIf { it.isNotBlank() }
+                      ?: "The tutor returned an empty response. Please try again."
+                  else json?.optString("error")?.takeIf { it.isNotBlank() }
+                      ?: "AI tutor connection failed (HTTP " + code + "). Please try again."
+              } catch (e: Exception) {
+                  "I couldn't reach the AI tutor. Check your internet connection and try again. (" + (e.message ?: "network error") + ")"
+              } finally {
+                  connection?.disconnect()
+              }
+          }
+          ''')
+
+          # Keep the floating tutor available above every authenticated app destination.
+          main = root / "MainActivity.kt"
+          at = main.read_text()
+          if "import androidx.compose.ui.Alignment" not in at:
+              at = at.replace("import androidx.compose.ui.Modifier\n", "import androidx.compose.ui.Alignment\nimport androidx.compose.ui.Modifier\n")
+          if "import com.example.ui.FloatingAiTutorOverlay" not in at:
+              at = at.replace("import com.example.ui.HistoryScreen\n", "import com.example.ui.HistoryScreen\nimport com.example.ui.FloatingAiTutorOverlay\n")
+          anchor = '''                    AppScreen.History -> {
+                        HistoryScreen(
+                            assessments = assessmentHistory,
+                            practiceSessions = practiceHistory,
+                            onBack = { svarViewModel.navigateToHome() },
+                            isGuestMode = isGuestMode
+                        )
+                    }
+                }
+            }'''
+          replacement = '''                    AppScreen.History -> {
+                        HistoryScreen(
+                            assessments = assessmentHistory,
+                            practiceSessions = practiceHistory,
+                            onBack = { svarViewModel.navigateToHome() },
+                            isGuestMode = isGuestMode
+                        )
+                    }
+                }
+                FloatingAiTutorOverlay(modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))
+            }'''
+          if anchor not in at:
+              raise SystemExit("Could not locate root navigation Box insertion point for AI tutor")
+          at = at.replace(anchor, replacement, 1)
+          main.write_text(at)
+          print("Added Cloudflare Gemini speaking tutor, daily CEFR question generator, and Pre-A1 scoring.")
+
           print("Voice-only repeat/listening prompts, hidden transcripts, manual duration control and British English locale applied.")
           PY
         env:
