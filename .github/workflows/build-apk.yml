@@ -86,6 +86,79 @@ jobs:
           PY
         env:
           PROJECT_DIR: ${{ env.PROJECT_DIR }}
+      - name: Apply voice-only British English fixes
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import re
+          root = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/com/example"
+          practice = root / "ui/PracticeScreen.kt"
+          s = practice.read_text()
+          s = s.replace("    onToggleRepeatText: () -> Unit,\\n", "")
+          s = s.replace("import androidx.compose.material.icons.rounded.Visibility\\n", "")
+          s = s.replace("import androidx.compose.material.icons.rounded.VisibilityOff\\n", "")
+          reveal_button = '''                                    TextButton(onClick = onToggleRepeatText) {
+                                        Icon(
+                                            if (state.showRepeatSentenceText) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = "Toggle reference text",
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(if (state.showRepeatSentenceText) "Hide Text" else "Reveal Text")
+                                    }
+          '''
+          s = s.replace(reveal_button, "")
+          reveal_text = '''                                if (state.showRepeatSentenceText) {
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    Text(
+                                        text = item.sentence,
+                                        style = LexendPassageStyle,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+          '''
+          s = s.replace(reveal_text, "")
+          qa_text = '''                                Text(
+                                    text = item.question,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+          '''
+          s = s.replace(qa_text, "")
+          practice.write_text(s)
+
+          main = root / "MainActivity.kt"
+          s = main.read_text().replace('                            onToggleRepeatText = { svarViewModel.toggleRepeatTextVisibility() },\\n', "")
+          main.write_text(s)
+
+          mock = root / "ui/MockTestScreen.kt"
+          s = mock.read_text().replace('                                    Text(qa.question, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)\\n', "")
+          mock.write_text(s)
+
+          components = root / "ui/components/SvarComponents.kt"
+          s = components.read_text()
+          s = s.replace('enabled = speechState.micStatus != MicStatus.LISTENING\\n', 'enabled = speechState.micStatus != MicStatus.LISTENING && speechState.micStatus != MicStatus.PROCESSING\\n')
+          start = s.find('        if (speechState.partialTranscript.isNotBlank()) {')
+          if start >= 0:
+              end = s.find('\\n\\n        Spacer(modifier = Modifier.height(10.dp))', start)
+              if end < 0:
+                  raise SystemExit("Could not locate end of live transcript display block")
+              s = s[:start] + '''        Spacer(modifier = Modifier.height(4.dp))
+          Text(
+              text = speechState.statusMessage,
+              style = MaterialTheme.typography.bodySmall,
+              color = svarColors.mutedText
+          )''' + s[end:]
+          components.write_text(s)
+
+          speech = root / "speech/SvarSpeechEngine.kt"
+          s = speech.read_text().replace("tts?.language = Locale.US", "tts?.language = Locale.UK").replace('putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")', 'putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-GB")')
+          speech.write_text(s)
+          print("Voice-only repeat/listening prompts, hidden transcripts, manual duration control and British English locale applied.")
+          PY
+        env:
+          PROJECT_DIR: ${{ env.PROJECT_DIR }}
       - name: Remove unavailable Foojay resolver plugin
         run: |
           sed -i '/foojay-resolver-convention/d' "$PROJECT_DIR/settings.gradle.kts"
