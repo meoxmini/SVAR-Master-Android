@@ -554,7 +554,7 @@ jobs:
           match = re.search(r'(AppScreen\.History\s*->\s*\{.*?\n\s*\})\s*(\})\s*(\})', at, flags=re.S)
           if not match:
               raise SystemExit("Could not locate History/when/Box closing blocks for AI tutor")
-          at = at[:match.end(2)] + "\\n                FloatingAiTutorOverlay(modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))" + at[match.end(2):]
+          at = at[:match.end(2)] + "\n                FloatingAiTutorOverlay(modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))" + at[match.end(2):]
           main.write_text(at)
           print("Added Cloudflare Gemini speaking tutor, daily CEFR question generator, and Pre-A1 scoring.")
 
