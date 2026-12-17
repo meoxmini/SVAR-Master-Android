@@ -551,30 +551,10 @@ jobs:
               at = at.replace("import androidx.compose.ui.Modifier\n", "import androidx.compose.ui.Alignment\nimport androidx.compose.ui.Modifier\n")
           if "import com.example.ui.FloatingAiTutorOverlay" not in at:
               at = at.replace("import com.example.ui.HistoryScreen\n", "import com.example.ui.HistoryScreen\nimport com.example.ui.FloatingAiTutorOverlay\n")
-          anchor = '''                    AppScreen.History -> {
-                        HistoryScreen(
-                            assessments = assessmentHistory,
-                            practiceSessions = practiceHistory,
-                            onBack = { svarViewModel.navigateToHome() },
-                            isGuestMode = isGuestMode
-                        )
-                    }
-                }
-            }'''
-          replacement = '''                    AppScreen.History -> {
-                        HistoryScreen(
-                            assessments = assessmentHistory,
-                            practiceSessions = practiceHistory,
-                            onBack = { svarViewModel.navigateToHome() },
-                            isGuestMode = isGuestMode
-                        )
-                    }
-                }
-                FloatingAiTutorOverlay(modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))
-            }'''
-          if anchor not in at:
-              raise SystemExit("Could not locate root navigation Box insertion point for AI tutor")
-          at = at.replace(anchor, replacement, 1)
+          tail = "\\n            }\\n        }\\n\\n        if (showProfileDialog)"
+          if tail not in at:
+              raise SystemExit("Could not locate end of root navigation Box for AI tutor")
+          at = at.replace(tail, "\\n                FloatingAiTutorOverlay(modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))\\n            }\\n        }\\n\\n        if (showProfileDialog)", 1)
           main.write_text(at)
           print("Added Cloudflare Gemini speaking tutor, daily CEFR question generator, and Pre-A1 scoring.")
 
