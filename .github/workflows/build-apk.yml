@@ -551,7 +551,7 @@ jobs:
               at = at.replace("import androidx.compose.ui.Modifier\n", "import androidx.compose.ui.Alignment\nimport androidx.compose.ui.Modifier\n")
           if "import com.example.ui.FloatingAiTutorOverlay" not in at:
               at = at.replace("import com.example.ui.HistoryScreen\n", "import com.example.ui.HistoryScreen\nimport com.example.ui.FloatingAiTutorOverlay\n")
-          match = re.search(r'(AppScreen\\.History\\s*->\\s*\\{.*?\\n\\s*\\})\\s*(\\})\\s*(\\})', at, flags=re.S)
+          match = re.search(r'(AppScreen\.History\s*->\s*\{.*?\n\s*\})\s*(\})\s*(\})', at, flags=re.S)
           if not match:
               raise SystemExit("Could not locate History/when/Box closing blocks for AI tutor")
           at = at[:match.end(2)] + "\\n                FloatingAiTutorOverlay(modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))" + at[match.end(2):]
