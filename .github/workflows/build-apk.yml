@@ -551,27 +551,10 @@ jobs:
               at = at.replace("import androidx.compose.ui.Modifier\n", "import androidx.compose.ui.Alignment\nimport androidx.compose.ui.Modifier\n")
           if "import com.example.ui.FloatingAiTutorOverlay" not in at:
               at = at.replace("import com.example.ui.HistoryScreen\n", "import com.example.ui.HistoryScreen\nimport com.example.ui.FloatingAiTutorOverlay\n")
-          when_start = at.find("when (currentScreen) {")
-          if when_start < 0:
-              raise SystemExit("Could not find screen switch for AI tutor")
-          depth = 0
-          when_end = -1
-          for pos in range(when_start, len(at)):
-              if at[pos] == "{":
-                  depth += 1
-              elif at[pos] == "}":
-                  depth -= 1
-                  if depth == 0:
-                      when_end = pos + 1
-                      break
-          if when_end < 0:
-              raise SystemExit("Could not find end of screen switch for AI tutor")
-          insert_at = when_end
-          while insert_at < len(at) and at[insert_at] in " \\t\\r\\n":
-              insert_at += 1
-          if insert_at >= len(at) or at[insert_at] != "}":
-              raise SystemExit("Could not find containing navigation Box for AI tutor")
-          at = at[:insert_at] + "\\n                FloatingAiTutorOverlay(modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))\\n            " + at[insert_at:]
+          match = re.search(r'(AppScreen\\.History\\s*->\\s*\\{.*?\\n\\s*\\})\\s*(\\})\\s*(\\})', at, flags=re.S)
+          if not match:
+              raise SystemExit("Could not locate History/when/Box closing blocks for AI tutor")
+          at = at[:match.end(2)] + "\\n                FloatingAiTutorOverlay(modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))" + at[match.end(2):]
           main.write_text(at)
           print("Added Cloudflare Gemini speaking tutor, daily CEFR question generator, and Pre-A1 scoring.")
 
